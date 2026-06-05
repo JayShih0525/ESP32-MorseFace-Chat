@@ -1,0 +1,149 @@
+
+<div id="erd" style="padding:1rem 0"></div>
+<style>
+#erd svg { max-width: 100%; }
+#erd svg text { font-weight: 600 !important; }
+#erd svg .er.relationshipLabel { font-weight: 500 !important; }
+</style>
+<script type="module">
+import mermaid from 'https://esm.sh/mermaid@11/dist/mermaid.esm.min.mjs';
+const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+await document.fonts.ready;
+mermaid.initialize({
+  startOnLoad: false,
+  theme: 'base',
+  fontFamily: '"Anthropic Sans", sans-serif',
+  themeVariables: {
+    darkMode: dark,
+    fontSize: '13px',
+    fontFamily: '"Anthropic Sans", sans-serif',
+    lineColor: dark ? '#e0ddd4' : '#2c2c2a',
+    textColor: dark ? '#f0ede4' : '#1a1a18',
+    primaryColor: dark ? '#3a3830' : '#e8e5dc',
+    primaryTextColor: dark ? '#f0ede4' : '#1a1a18',
+    primaryBorderColor: dark ? '#c2c0b6' : '#5f5e5a',
+    secondaryColor: dark ? '#2e2c26' : '#f1efe8',
+    tertiaryColor: dark ? '#262420' : '#faf9f5',
+    attributeBackgroundColorEven: dark ? '#2a2820' : '#f5f3ec',
+    attributeBackgroundColorOdd: dark ? '#323028' : '#ebe9e2',
+  },
+});
+
+const diagram = `erDiagram
+  users {
+    int id PK
+    varchar username
+    varchar password_hash
+    tinyint buzzer_enabled
+    tinyint face_enabled
+    longtext face_hash
+    varchar face_image_path
+    timestamp created_at
+  }
+  chat_rooms {
+    int id PK
+    varchar name
+    tinyint is_group
+    int created_by FK
+    timestamp created_at
+  }
+  room_members {
+    int room_id FK
+    int user_id FK
+  }
+  room_read_states {
+    int room_id FK
+    int user_id FK
+    int last_read_message_id
+    timestamp updated_at
+  }
+  messages {
+    int id PK
+    int room_id FK
+    int sender_id FK
+    int method_id FK
+    text plain_text
+    text encoded_text
+    timestamp created_at
+  }
+  methods {
+    int id PK
+    varchar name
+    text description
+  }
+  method_rules {
+    bigint id PK
+    int method_id FK
+    varchar plain_text
+    varchar encoded_text
+  }
+  morse_decode_logs {
+    int id PK
+    int user_id FK
+    varchar esp32_ip
+    varchar page
+    int method_id FK
+    varchar morse_code
+    int dot_count
+    int dash_count
+    tinyint success
+    varchar decoded_char
+    timestamp created_at
+  }
+  morse_signal_logs {
+    int id PK
+    int user_id FK
+    varchar esp32_ip
+    varchar morse_signal
+    timestamp created_at
+  }
+
+  users ||--o{ chat_rooms : "creates"
+  users ||--o{ room_members : "joins"
+  users ||--o{ room_read_states : "tracks"
+  users ||--o{ messages : "sends"
+  users ||--o{ morse_decode_logs : "logs"
+  users ||--o{ morse_signal_logs : "logs"
+  chat_rooms ||--o{ room_members : "has"
+  chat_rooms ||--o{ room_read_states : "has"
+  chat_rooms ||--o{ messages : "contains"
+  methods ||--o{ method_rules : "defines"
+  methods ||--o{ messages : "encodes"
+  methods ||--o{ morse_decode_logs : "used in"
+`;
+
+const { svg } = await mermaid.render('erd-svg', diagram);
+document.getElementById('erd').innerHTML = svg;
+
+document.querySelectorAll('#erd svg .node').forEach(node => {
+  const firstPath = node.querySelector('path[d]');
+  if (!firstPath) return;
+  const d = firstPath.getAttribute('d');
+  const nums = d.match(/-?[\d.]+/g)?.map(Number);
+  if (!nums || nums.length < 8) return;
+  const xs = [nums[0], nums[2], nums[4], nums[6]];
+  const ys = [nums[1], nums[3], nums[5], nums[7]];
+  const x = Math.min(...xs), y = Math.min(...ys);
+  const w = Math.max(...xs) - x, h = Math.max(...ys) - y;
+  const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  rect.setAttribute('x', x); rect.setAttribute('y', y);
+  rect.setAttribute('width', w); rect.setAttribute('height', h);
+  rect.setAttribute('rx', '8');
+  for (const a of ['fill', 'stroke', 'stroke-width', 'class', 'style']) {
+    if (firstPath.hasAttribute(a)) rect.setAttribute(a, firstPath.getAttribute(a));
+  }
+  firstPath.replaceWith(rect);
+});
+
+document.querySelectorAll('#erd svg .row-rect-odd path, #erd svg .row-rect-even path').forEach(p => {
+  p.setAttribute('stroke', 'none');
+});
+
+// Boost all text contrast
+const isDark = matchMedia('(prefers-color-scheme: dark)').matches;
+const textColor = isDark ? '#f0ede4' : '#1a1a18';
+document.querySelectorAll('#erd svg text').forEach(t => {
+  t.style.fill = textColor;
+  t.style.fontWeight = '600';
+});
+</script>

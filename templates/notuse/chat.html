@@ -1,0 +1,501 @@
+{% extends "base.html" %}{% block body %}
+
+<!-- Top nav -->
+<nav class="topnav">
+  <div class="topnav-left">
+    <span class="app-name">Morse Chat</span>
+    <div class="room-tabs" id="roomTabs">
+      {% for r in rooms %}
+        <a class="room-tab {% if room_id == r.id|string %}active{% endif %}"
+           href="/chat?room_id={{ r.id }}&method_id={{ method_id }}"
+           data-room-id="{{ r.id }}">
+          {{ '#' if r.is_group else '@' }}{{ r.name }}
+          <span class="unread-pip" data-unread-pip="{{ r.id }}" {% if not r.unread_count %}style="display:none"{% endif %}></span>
+        </a>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="topnav-right">
+    <span class="user-chip">{{ user.username }}</span>
+    <a class="nav-btn" href="/profile?method_id={{ method_id }}">Profile</a>
+    <a class="nav-btn" href="/logout">Logout</a>
+    <button class="theme-toggle" onclick="toggleTheme()" title="Toggle theme">🌙</button>
+  </div>
+</nav>
+
+<!-- App shell -->
+<div class="app-shell">
+
+  <!-- Sidebar: all rooms + controls -->
+  <aside class="sidebar">
+    <div class="sidebar-section">
+      <div class="sidebar-label">Rooms</div>
+      {% for r in rooms %}
+        <a class="sidebar-room {% if room_id == r.id|string %}active{% endif %}"
+           href="/chat?room_id={{ r.id }}&method_id={{ method_id }}">
+          <div>
+            <div class="sidebar-room-name">{{ '#' if r.is_group else '@' }}{{ r.name }}</div>
+            <div class="sidebar-room-sub">{{ 'Group' if r.is_group else 'Direct' }}</div>
+          </div>
+          {% if r.unread_count %}
+            <span class="sidebar-badge" data-unread-room="{{ r.id }}">{{ r.unread_count }}</span>
+          {% else %}
+            <span class="sidebar-badge" data-unread-room="{{ r.id }}" style="display:none">0</span>
+          {% endif %}
+        </a>
+      {% else %}
+        <p class="small" style="padding:4px 8px">No rooms yet.</p>
+      {% endfor %}
+    </div>
+
+    <hr class="sidebar-divider">
+
+    <div class="sidebar-section">
+      <div class="sidebar-label">Encryption</div>
+      <form method="GET" action="/chat" style="margin:0">
+        <input type="hidden" name="room_id" value="{{ room_id }}">
+        <select class="sidebar-select" name="method_id" onchange="this.form.submit()">
+          {% for m in methods %}
+            <option value="{{ m.id }}" {% if method_id == m.id|string %}selected{% endif %}>{{ m.name }}</option>
+          {% endfor %}
+        </select>
+      </form>
+      <a class="sidebar-action" href="/new-method">+ New method</a>
+    </div>
+
+    <hr class="sidebar-divider">
+
+    <div class="sidebar-section">
+      <div class="sidebar-label">New room</div>
+      <form action="/create-direct" method="POST" style="margin:0 0 6px">
+        <select class="sidebar-select" name="other_user_id" required>
+          <option value="">Direct chat with…</option>
+          {% for u in users %}<option value="{{ u.id }}">{{ u.username }}</option>{% endfor %}
+        </select>
+        <button class="btn-ghost btn-sm btn-full" type="submit">Open</button>
+      </form>
+      <a class="sidebar-action" href="/create-group?method_id={{ method_id }}">+ Create group</a>
+    </div>
+  </aside>
+
+  <!-- Main: messages + send + ESP32 drawer -->
+  <div class="main-col">
+
+    <!-- Messages -->
+    <div class="msg-area" id="messages">
+      {% if not room_id %}
+        <div style="margin:auto;text-align:center;color:var(--ink3)">
+          <div style="font-size:32px;margin-bottom:8px">·−·</div>
+          <div style="font-size:14px">Select a room to start</div>
+        </div>
+      {% else %}
+        {% for m in messages %}
+        <div class="msg-row">
+          <div class="msg-avatar" style="background:{{ loop.cycle('var(--blue-bg)','var(--amber-bg)','var(--green-bg)') }};color:{{ loop.cycle('var(--blue)','var(--amber)','var(--green)') }}">
+            {{ m.username[:2].upper() }}
+          </div>
+          <div class="msg-body">
+            <div class="msg-meta">
+              <span class="msg-author">{{ m.username }}</span>
+              {{ m.created_at }}
+              <span class="msg-method">{{ m.method_name }}</span>
+            </div>
+            <div class="msg-bubble">
+              <div class="msg-plain">{{ m.plain_text }}</div>
+              <div class="msg-morse">{{ m.encoded_text }}</div>
+            </div>
+          </div>
+        </div>
+        {% else %}
+          <div style="margin:auto;text-align:center;color:var(--ink3);font-size:13px">No messages yet.</div>
+        {% endfor %}
+      {% endif %}
+    </div>
+
+    {% if room_id %}
+    <!-- Send zone -->
+    <div class="send-zone">
+      <div id="sendPreview" class="send-preview empty">Waiting for ESP32 input…</div>
+      <div class="send-row">
+        <button class="esp-toggle-btn" id="espToggle" onclick="toggleEspDrawer()">
+          <span class="esp-conn-dot {% if device.connected %}on{% else %}off{% endif %}" id="espDot"></span>
+          ESP32
+          <span id="espToggleLabel">· Open</span>
+        </button>
+        <div class="send-spacer"></div>
+        <!-- <span class="kbd-hint"><span class="kbd">Space</span> <span class="kbd">⌫</span></span> -->
+        <button class="send-btn" onclick="sendEsp32Message()">Send →</button>
+      </div>
+      <div id="sendError" class="ajax-error"></div>
+    </div>
+
+    <!-- ESP32 drawer -->
+    <div class="esp-drawer" id="espDrawer">
+      <div class="esp-resize-handle" id="espResizeHandle" title="Drag to resize, double click to reset">Drag to resize</div>
+      <div class="esp-drawer-inner">
+
+        <!-- Col 1: device + signal -->
+        <div>
+          <div class="esp-col-label">Device</div>
+          <div class="conn-info">
+            <span class="conn-ip" id="connIp">{{ device.ip or '—' }}</span>
+            <span class="conn-tag {% if not device.connected %}disc{% endif %}" id="connTag">
+              {{ 'connected' if device.connected else 'disconnected' }}
+            </span>
+          </div>
+          <div class="device-connect-panel">
+            <select id="esp32IpInput" aria-label="ESP32 IP">
+              <option value="">Select IP</option>
+              {% for opt in esp32_ip_options %}
+                <option value="{{ opt.ip }}"
+                  {% if opt.used_by_other %}disabled{% endif %}
+                  {% if device.ip == opt.ip %}selected{% endif %}>
+                  {{ opt.ip }}{% if opt.used_by_me %} (you){% elif opt.used_by_other %} (in use){% endif %}
+                </option>
+              {% endfor %}
+            </select>
+            <button onclick="connectEsp32Btn()" class="btn-ghost btn-sm">Connect</button>
+            <button onclick="disconnectEsp32Btn()" class="btn-ghost btn-sm btn-danger-soft">Disconnect</button>
+          </div>
+          <div class="leds-row">
+            <div class="led-item">
+              <div class="led {% if device.green %}green-on{% endif %}" id="greenLed"></div>
+              <span>Green · dot</span>
+            </div>
+            <div class="led-item">
+              <div class="led {% if device.red %}red-on{% endif %}" id="redLed"></div>
+              <span>Red · dash</span>
+            </div>
+          </div>
+          <div id="connectError" class="ajax-error"></div>
+        </div>
+
+        <!-- Col 2: morse signal -->
+        <div>
+          <div class="esp-col-label">Signal → Decoded</div>
+          <div class="morse-big" id="currentInputText">{{ device.currentInput or '' }}</div>
+          <div class="chips-row" id="signalChips"></div>
+          <div class="decoded-big" style="margin-top:8px" id="decodedText">{{ device.decodedText or '' }}</div>
+        </div>
+
+        <!-- Col 3: actions + possible -->
+        <div>
+          <div class="esp-col-label">Actions</div>
+          <div class="esp-act-row">
+            <button class="esp-act" onclick="esp32Action('space')">Space</button>
+            <button class="esp-act" onclick="esp32Action('backspace')">⌫ Backspace</button>
+            <button class="esp-act danger" onclick="esp32Action('clear')">Clear all</button>
+          </div>
+          <div id="espActionError" class="ajax-error"></div>
+          <div style="margin-top:10px">
+            <div class="esp-col-label" style="margin-bottom:5px">Possible</div>
+            <div class="possible-list" id="possibleMatches"></div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Encode table — full width below the 3 cols -->
+      <div class="encode-section">
+        <div class="esp-col-label" style="margin-bottom:8px">
+          Encode table · {{ method_name if method_name else 'current method' }}
+        </div>
+
+        <div class="encode-table-wrap">
+          <div id="encodeTableGrid" class="encode-table-grid">
+            {% for r in rules %}
+              <div class="encode-cell">
+                <b>{{ r.plain_text }}</b>
+                <span>{{ r.encoded_text }}</span>
+              </div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+
+    </div>
+    {% endif %}
+
+  </div><!-- /main-col -->
+</div><!-- /app-shell -->
+
+<!-- Hidden rules for JS -->
+<div id="rulesBox" style="display:none">
+  {% for r in rules %}
+    <span data-plain="{{ r.plain_text }}" data-code="{{ r.encoded_text }}"></span>
+  {% endfor %}
+</div>
+
+<script>
+const roomId   = "{{ room_id }}";
+const methodId = "{{ method_id }}";
+let espOpen = false;
+
+function scrollBottom(){ const m=document.getElementById('messages'); if(m) m.scrollTop=m.scrollHeight; }
+function escapeHtml(v){ return String(v??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c])); }
+function getRules(){ return [...document.querySelectorAll('#rulesBox span')].map(el=>({plain:el.dataset.plain,code:el.dataset.code,el})); }
+function showErr(id,msg){ const e=document.getElementById(id); if(e) e.innerText=msg||''; }
+
+const ESP_DRAWER_DEFAULT_HEIGHT = 320;
+const ESP_DRAWER_MIN_HEIGHT = 170;
+
+function getMaxEspDrawerHeight(){
+  return Math.max(220, window.innerHeight - 125);
+}
+
+function clampEspDrawerHeight(value){
+  return Math.max(ESP_DRAWER_MIN_HEIGHT, Math.min(getMaxEspDrawerHeight(), value));
+}
+
+function setEspDrawerHeight(value, save=true){
+  const drawer = document.getElementById('espDrawer');
+  if(!drawer) return;
+  const h = clampEspDrawerHeight(value);
+  drawer.style.setProperty('--esp-drawer-height', h + 'px');
+  if(save) localStorage.setItem('espDrawerHeight', String(h));
+}
+
+function getSavedEspDrawerHeight(){
+  const saved = parseInt(localStorage.getItem('espDrawerHeight') || '', 10);
+  return Number.isFinite(saved) ? saved : ESP_DRAWER_DEFAULT_HEIGHT;
+}
+
+function toggleEspDrawer(){
+  espOpen = !espOpen;
+  const drawer = document.getElementById('espDrawer');
+  drawer.className = 'esp-drawer' + (espOpen ? ' open' : '');
+  if(espOpen) setEspDrawerHeight(getSavedEspDrawerHeight(), false);
+  document.getElementById('espToggleLabel').textContent = espOpen ? '· Close' : '· Open';
+}
+
+function setupEspDrawerResize(){
+  const drawer = document.getElementById('espDrawer');
+  const handle = document.getElementById('espResizeHandle');
+  if(!drawer || !handle) return;
+
+  let startY = 0;
+  let startHeight = 0;
+  let dragging = false;
+
+  handle.addEventListener('pointerdown', (event) => {
+    if(!drawer.classList.contains('open')) return;
+    dragging = true;
+    startY = event.clientY;
+    startHeight = drawer.getBoundingClientRect().height;
+    handle.setPointerCapture(event.pointerId);
+    document.body.classList.add('resizing-esp');
+    event.preventDefault();
+  });
+
+  handle.addEventListener('pointermove', (event) => {
+    if(!dragging) return;
+    const dy = event.clientY - startY;
+    setEspDrawerHeight(startHeight - dy, true);
+  });
+
+  function stopResize(event){
+    if(!dragging) return;
+    dragging = false;
+    document.body.classList.remove('resizing-esp');
+    try { handle.releasePointerCapture(event.pointerId); } catch(e) {}
+  }
+
+  handle.addEventListener('pointerup', stopResize);
+  handle.addEventListener('pointercancel', stopResize);
+
+  handle.addEventListener('dblclick', () => {
+    setEspDrawerHeight(ESP_DRAWER_DEFAULT_HEIGHT, true);
+  });
+
+  window.addEventListener('resize', () => {
+    if(drawer.classList.contains('open')) {
+      setEspDrawerHeight(getSavedEspDrawerHeight(), true);
+    }
+  });
+}
+
+function renderSignal(signal){
+  const box  = document.getElementById('currentInputText');
+  const chips= document.getElementById('signalChips');
+  if(!box||!chips) return;
+  box.innerText = signal||'';
+  chips.innerHTML = signal
+    ? signal.split('').map(ch=>`<div class="chip ${ch==='.'?'chip-dot':'chip-dash'}">${ch}</div>`).join('')
+    : '';
+}
+
+function renderPossible(signal){
+  const t=document.getElementById('possibleMatches');
+  if(!t) return;
+  const rules=getRules();
+  rules.forEach(r=>r.el.className='');
+  if(!signal){ t.innerHTML='<span class="small">Press ESP32 to start.</span>'; return; }
+  const matches=rules.filter(r=>r.code.startsWith(signal));
+  rules.forEach(r=>{
+    if(r.code===signal) r.el.className='full-match';
+    else if(r.code.startsWith(signal)) r.el.className='match';
+    else r.el.className='no-match';
+  });
+  t.innerHTML = matches.length
+    ? matches.slice(0,16).map(r=>`<span class="match-pill${r.code===signal?' full':''}"><b>${escapeHtml(r.plain)}</b>${escapeHtml(r.code)}</span>`).join('')
+    : '<span class="no-match">No match</span>';
+}
+
+function updateSendPreview(text){
+  const el=document.getElementById('sendPreview');
+  if(!el) return;
+  if(text){ el.textContent=text; el.className='send-preview'; }
+  else { el.textContent='Waiting for ESP32 input…'; el.className='send-preview empty'; }
+}
+
+function applyDevice(d){
+  if(!d) return;
+  const dot=document.getElementById('espDot');
+  if(dot) dot.className='esp-conn-dot '+(d.connected?'on':'off');
+  const ip=document.getElementById('connIp');
+  if(ip) ip.textContent=d.ip||'—';
+  const tag=document.getElementById('connTag');
+  if(tag){ tag.textContent=d.connected?'connected':'disconnected'; tag.className='conn-tag'+(d.connected?'':' disc'); }
+  renderSignal(d.currentInput||'');
+  renderPossible(d.currentInput||'');
+  const rLed=document.getElementById('redLed');
+  const gLed=document.getElementById('greenLed');
+  if(rLed) rLed.className='led'+(d.red?' red-on':'');
+  if(gLed) gLed.className='led'+(d.green?' green-on':'');
+  const dec=document.getElementById('decodedText');
+  if(dec) dec.innerText=d.decodedText||'';
+  updateSendPreview(d.decodedText||'');
+}
+
+async function post(url,payload){
+  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload||{})});
+  const d=await r.json();
+  if(!r.ok||!d.success) throw new Error(d.message||'Failed');
+  return d;
+}
+
+async function esp32Action(action){
+  try{ showErr('espActionError',''); const d=await post('/api/esp32-action',{action}); applyDevice(d.device); }
+  catch(e){ showErr('espActionError',e.message); }
+}
+
+async function sendEsp32Message(){
+  try{
+    showErr('sendError','');
+    const d=await post('/api/send-esp32-message',{room_id:roomId,method_id:methodId});
+    applyDevice(d.device);
+    await loadMessages();
+  }catch(e){ showErr('sendError',e.message); }
+}
+
+let lastIpSig='', lastIpTime=0;
+function buildIpSig(opts){ return (opts||[]).map(o=>`${o.ip}:${o.used_by_me?1:0}:${o.used_by_other?1:0}`).join('|'); }
+function updateIpOpts(opts,selIp,force=false){
+  const sel=document.getElementById('esp32IpInput');
+  if(!sel) return;
+  const now=Date.now(), sig=buildIpSig(opts);
+  if(!force&&document.activeElement===sel) return;
+  if(!force&&sig===lastIpSig&&now-lastIpTime<5000) return;
+  const keep=selIp||sel.value||'';
+  sel.innerHTML='<option value="">Select IP</option>';
+  (opts||[]).forEach(o=>{
+    const op=document.createElement('option');
+    op.value=o.ip; op.disabled=!!o.used_by_other;
+    op.textContent=o.ip+(o.used_by_me?' (you)':o.used_by_other?' (in use)':'');
+    sel.appendChild(op);
+  });
+  if([...sel.options].some(o=>o.value===keep&&!o.disabled)) sel.value=keep;
+  lastIpSig=sig; lastIpTime=now;
+}
+
+async function connectEsp32Btn(){
+  try{
+    showErr('connectError','');
+    const d=await post('/api/connect-esp32',{esp32_ip:document.getElementById('esp32IpInput').value});
+    applyDevice(d.device);
+    if(d.ip_options) updateIpOpts(d.ip_options,d.device.ip,true);
+  }catch(e){ showErr('connectError',e.message); }
+}
+
+async function disconnectEsp32Btn(){
+  try{
+    showErr('connectError','');
+    const d=await post('/api/disconnect-esp32',{});
+    applyDevice(d.device);
+    if(d.ip_options) updateIpOpts(d.ip_options,'',true);
+    const sel=document.getElementById('esp32IpInput');
+    if(sel) sel.value='';
+  }catch(e){ showErr('connectError',e.message || 'Disconnect request failed'); }
+}
+
+const AVATAR_COLORS=[
+  ['var(--blue-bg)','var(--blue)'],
+  ['var(--amber-bg)','var(--amber)'],
+  ['var(--green-bg)','var(--green)'],
+];
+let avatarIdx=0;
+const avatarMap={};
+function avatarColor(name){
+  if(!avatarMap[name]){ avatarMap[name]=AVATAR_COLORS[avatarIdx%AVATAR_COLORS.length]; avatarIdx++; }
+  return avatarMap[name];
+}
+
+async function loadMessages(){
+  if(!roomId) return;
+  const rows=await fetch('/messages/'+roomId).then(r=>r.json());
+  const box=document.getElementById('messages');
+  if(!rows.length){ box.innerHTML='<div style="margin:auto;text-align:center;color:var(--ink3);font-size:13px">No messages yet.</div>'; return; }
+  box.innerHTML=rows.map(m=>{
+    const [bg,col]=avatarColor(m.username);
+    return `<div class="msg-row">
+      <div class="msg-avatar" style="background:${bg};color:${col}">${escapeHtml(m.username.slice(0,2).toUpperCase())}</div>
+      <div class="msg-body">
+        <div class="msg-meta"><span class="msg-author">${escapeHtml(m.username)}</span>${escapeHtml(m.created_at)}<span class="msg-method">${escapeHtml(m.method_name)}</span></div>
+        <div class="msg-bubble"><div class="msg-plain">${escapeHtml(m.plain_text)}</div><div class="msg-morse">${escapeHtml(m.encoded_text)}</div></div>
+      </div></div>`;
+  }).join('');
+  scrollBottom();
+}
+
+async function loadRooms(){
+  try{
+    const rows=await fetch('/api/rooms').then(r=>r.json());
+    rows.forEach(r=>{
+      const c=Number(r.unread_count||0);
+      const badge=document.querySelector(`[data-unread-room="${CSS.escape(String(r.id))}"]`);
+      if(badge){ badge.textContent=c; badge.style.display=c?'':'none'; }
+      const pip=document.querySelector(`[data-unread-pip="${CSS.escape(String(r.id))}"]`);
+      if(pip) pip.style.display=c?'':'none';
+    });
+  }catch(e){}
+}
+
+async function pollDevice(){
+  const r=await fetch('/status'); const d=await r.json();
+  applyDevice(d);
+  if(d.ip_options) updateIpOpts(d.ip_options,d.ip||'',false);
+}
+
+function startStream(){
+  const ownerId={{owner_id}};
+  if(window.io){
+    const s=io({transports:['websocket','polling']});
+    s.on('connect',()=>s.emit('subscribe_device',{owner_id:ownerId}));
+    s.on('device_state',applyDevice);
+    return;
+  }
+  if(!window.EventSource) return;
+  new EventSource('/device-stream').onmessage=e=>{ try{ applyDevice(JSON.parse(e.data)); }catch(_){} };
+}
+
+scrollBottom();
+renderSignal("{{ device.currentInput or '' }}");
+renderPossible("{{ device.currentInput or '' }}");
+updateSendPreview("{{ device.decodedText or '' }}");
+startStream();
+setInterval(pollDevice, 1500);
+setInterval(loadMessages, 2000);
+setInterval(loadRooms, 2000);
+setupEspDrawerResize();
+</script>
+{% endblock %}

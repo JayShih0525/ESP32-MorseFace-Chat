@@ -1,0 +1,219 @@
+{% extends "base.html" %}{% block body %}
+<div class="auth-page">
+<button class="theme-toggle" onclick="toggleTheme()" title="Toggle theme" style="position:fixed;top:12px;right:16px;z-index:100">🌙</button>
+  <div class="auth-wrap">
+
+    <!-- Left: login form -->
+    <div class="auth-card">
+      <div class="auth-brand">Morse Chat</div>
+      <div class="auth-sub">Keyboard input disabled. Use ESP32 Morse or face recognition.</div>
+
+      {% if message %}<div class="status-ok">{{ message }}</div>{% endif %}
+      {% if error %}<div class="status-err">{{ error }}</div>{% endif %}
+
+      <form method="POST" id="loginForm">
+        <div class="auth-section-title">Credentials</div>
+
+        <label>Username</label>
+        <input name="username" id="loginUsername" readonly onkeydown="return false" autocomplete="username" required placeholder="Fill via Morse or face scan">
+        <button type="button" class="btn-ghost btn-sm btn-full" onclick="useMorseAs('username')" style="margin-bottom:8px">← Use Morse text as username</button>
+
+        <label>Password</label>
+        <input name="password" id="loginPassword" type="password" readonly onkeydown="return false" autocomplete="current-password" required placeholder="Fill via Morse">
+        <div class="small" style="margin-bottom:4px">Length: <span id="passwordLength">0</span></div>
+        <button type="button" class="btn-ghost btn-sm btn-full" onclick="useMorseAs('password')" style="margin-bottom:12px">← Use Morse text as password</button>
+
+        <button type="submit" class="btn-full">Login →</button>
+        <a class="btn btn-ghost btn-full" href="/register" style="margin-top:6px">Create an account</a>
+
+        <!-- Face recognition -->
+        <div class="face-panel">
+          <div class="auth-section-title" style="margin-bottom:8px">Face recognition (optional)</div>
+          <p class="small" style="margin-bottom:8px">Scan your face to fill username. Password is still required.</p>
+          <video id="loginVideo" class="face-cam" autoplay playsinline muted style="display:none"></video>
+          <canvas id="loginCanvas" style="display:none"></canvas>
+          <div class="face-actions">
+            <button type="button" class="btn-ghost btn-sm" onclick="startLoginCamera()">Open camera</button>
+            <button type="button" class="btn-ghost btn-sm" onclick="scanLoginFace()">Scan face</button>
+          </div>
+          <div id="loginFaceStatus" class="face-status"></div>
+        </div>
+      </form>
+    </div>
+
+    <!-- Right: ESP32 panel -->
+    <div class="morse-panel">
+      <div class="morse-panel-title">ESP32 Morse Input</div>
+
+      <div class="connect-row" style="margin-bottom:10px">
+        <select id="esp32IpInput">
+          <option value="">Choose device</option>
+          {% for opt in esp32_ip_options %}
+            <option value="{{ opt.ip }}" {% if opt.used_by_other %}disabled{% endif %}>
+              {{ opt.ip }}{% if opt.used_by_other %} — in use{% elif opt.used_by_me %} — selected{% endif %}
+            </option>
+          {% endfor %}
+        </select>
+        <button class="btn-ghost btn-sm" onclick="connectAuthEsp32()">Connect</button>
+      </div>
+      <div id="connectError" class="ajax-error" style="margin-bottom:6px"></div>
+
+      <div class="leds-compact">
+        <div class="led-item-compact"><div class="led" id="greenLed"></div>Green</div>
+        <div class="led-item-compact"><div class="led" id="redLed"></div>Red</div>
+      </div>
+
+      <div style="margin-bottom:8px">
+        <div style="font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink3);margin-bottom:4px">Current signal</div>
+        <div class="morse-signal-box" id="currentInput">{{ device.currentInput or '' }}</div>
+      </div>
+
+      <div style="margin-bottom:10px">
+        <div style="font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink3);margin-bottom:4px">Decoded text</div>
+        <div class="decoded-box" id="decodedText">{{ device.decodedText or '' }}</div>
+      </div>
+
+      <div class="action-row">
+        <button class="btn-ghost btn-sm" onclick="authAction('space')">Space</button>
+        <button class="btn-ghost btn-sm" onclick="authAction('backspace')">⌫</button>
+        <button class="btn-sm" style="background:var(--red);border-color:var(--red);color:#fff" onclick="authAction('clear')">Clear</button>
+      </div>
+
+      <details class="morse-table-box">
+        <summary>Morse reference</summary>
+        <div class="morse-table-grid">
+          <div class="morse-table-item"><b>A</b><span>.-</span></div><div class="morse-table-item"><b>B</b><span>-...</span></div><div class="morse-table-item"><b>C</b><span>-.-.</span></div><div class="morse-table-item"><b>D</b><span>-..</span></div>
+          <div class="morse-table-item"><b>E</b><span>.</span></div><div class="morse-table-item"><b>F</b><span>..-.</span></div><div class="morse-table-item"><b>G</b><span>--.</span></div><div class="morse-table-item"><b>H</b><span>....</span></div>
+          <div class="morse-table-item"><b>I</b><span>..</span></div><div class="morse-table-item"><b>J</b><span>.---</span></div><div class="morse-table-item"><b>K</b><span>-.-</span></div><div class="morse-table-item"><b>L</b><span>.-..</span></div>
+          <div class="morse-table-item"><b>M</b><span>--</span></div><div class="morse-table-item"><b>N</b><span>-.</span></div><div class="morse-table-item"><b>O</b><span>---</span></div><div class="morse-table-item"><b>P</b><span>.--.</span></div>
+          <div class="morse-table-item"><b>Q</b><span>--.-</span></div><div class="morse-table-item"><b>R</b><span>.-.</span></div><div class="morse-table-item"><b>S</b><span>...</span></div><div class="morse-table-item"><b>T</b><span>-</span></div>
+          <div class="morse-table-item"><b>U</b><span>..-</span></div><div class="morse-table-item"><b>V</b><span>...-</span></div><div class="morse-table-item"><b>W</b><span>.--</span></div><div class="morse-table-item"><b>X</b><span>-..-</span></div>
+          <div class="morse-table-item"><b>Y</b><span>-.--</span></div><div class="morse-table-item"><b>Z</b><span>--..</span></div>
+          <div class="morse-table-item"><b>0</b><span>-----</span></div><div class="morse-table-item"><b>1</b><span>.----</span></div><div class="morse-table-item"><b>2</b><span>..---</span></div><div class="morse-table-item"><b>3</b><span>...--</span></div>
+          <div class="morse-table-item"><b>4</b><span>....-</span></div><div class="morse-table-item"><b>5</b><span>.....</span></div><div class="morse-table-item"><b>6</b><span>-....</span></div><div class="morse-table-item"><b>7</b><span>--...</span></div>
+          <div class="morse-table-item"><b>8</b><span>---..</span></div><div class="morse-table-item"><b>9</b><span>----.</span></div>
+        </div>
+      </details>
+    </div>
+
+  </div>
+</div>
+
+<script>
+let loginStream=null, lastIpSig='', lastIpTime=0;
+function setText(id,v){ const e=document.getElementById(id); if(e) e.innerText=v||''; }
+function setVal(id,v){ const e=document.getElementById(id); if(e) e.value=v||''; }
+function decoded(){ return (document.getElementById('decodedText').innerText||'').trim(); }
+function updatePwLen(){ document.getElementById('passwordLength').innerText=document.getElementById('loginPassword').value.length; }
+
+function useMorseAs(target){
+  const t=decoded();
+  if(!t){ document.getElementById('connectError').innerText='No decoded text yet.'; return; }
+  if(target==='username') setVal('loginUsername',t);
+  if(target==='password'){ setVal('loginPassword',t); updatePwLen(); }
+  authAction('clear');
+}
+
+function applyDevice(d){
+  setText('currentInput',d.currentInput||'');
+  setText('decodedText',d.decodedText||'');
+  document.getElementById('greenLed').className='led'+(d.green?' green-on':'');
+  document.getElementById('redLed').className='led'+(d.red?' red-on':'');
+}
+
+function updateIpOpts(opts,selIp,force=false){
+  const sel=document.getElementById('esp32IpInput');
+  if(!sel||!opts) return;
+  const now=Date.now(), sig=JSON.stringify(opts.map(o=>[o.ip,o.used_by_other,o.used_by_me]));
+  if(!force&&document.activeElement===sel) return;
+  if(!force&&sig===lastIpSig&&now-lastIpTime<5000) return;
+  const prev=sel.value||selIp||'';
+  sel.innerHTML='<option value="">Choose device</option>';
+  opts.forEach(o=>{ const op=document.createElement('option'); op.value=o.ip; op.disabled=!!o.used_by_other; op.textContent=o.ip+(o.used_by_other?' — in use':o.used_by_me?' — selected':''); sel.appendChild(op); });
+  if(prev&&[...sel.options].some(o=>o.value===prev&&!o.disabled)) sel.value=prev;
+  lastIpSig=sig; lastIpTime=now;
+}
+
+async function post(url,payload){
+  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload||{})});
+  const d=await r.json();
+  if(!r.ok||d.success===false) throw new Error(d.message||'Failed');
+  return d;
+}
+async function connectAuthEsp32(){
+  try{ const d=await post('/api/auth-connect-esp32',{esp32_ip:document.getElementById('esp32IpInput').value}); document.getElementById('connectError').innerText=''; applyDevice(d.device); updateIpOpts(d.ip_options,d.device.ip,true); }
+  catch(e){ document.getElementById('connectError').innerText=e.message; }
+}
+async function authAction(action){
+  try{ const d=await post('/api/auth-esp32-action',{action}); applyDevice(d.device); }
+  catch(e){ document.getElementById('connectError').innerText=e.message; }
+}
+async function pollAuthDevice(){
+  try{ const d=await fetch('/auth-status').then(r=>r.json()); applyDevice(d); updateIpOpts(d.ip_options,d.ip||'',false); }catch(_){}
+}
+function startStream(){
+  const ownerId={{owner_id}};
+  if(window.io){ const s=io({transports:['websocket','polling']}); s.on('connect',()=>s.emit('subscribe_device',{owner_id:ownerId})); s.on('device_state',applyDevice); return; }
+  if(!window.EventSource) return;
+  new EventSource('/auth-device-stream').onmessage=e=>{ try{ applyDevice(JSON.parse(e.data)); }catch(_){} };
+}
+startStream(); setInterval(pollAuthDevice,1500); pollAuthDevice(); updatePwLen();
+
+{% if allow_click_input %}
+// ── Click-input mode ──────────────────────────────────────────────────────────
+// Clicking a letter in the Morse reference table sends its dots/dashes as if
+// the physical ESP32 button was pressed.
+(function(){
+  const SIGNAL_DELAY_MS = 200; // gap between symbols within one letter
+
+  async function sendSignal(s){
+    const r = await fetch('/api/auth-click-signal', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({signal: s})});
+    const d = await r.json();
+    if(d.device) applyDevice(d.device);
+  }
+
+  async function typeCode(code){
+    for(let i = 0; i < code.length; i++){
+      await sendSignal(code[i]);
+      if(i < code.length - 1) await new Promise(res => setTimeout(res, SIGNAL_DELAY_MS));
+    }
+  }
+
+  function activateClickInput(){
+    document.querySelectorAll('.morse-table-item').forEach(item => {
+      const codeEl = item.querySelector('span');
+      if(!codeEl) return;
+      const code = codeEl.textContent.trim();
+      item.style.cursor = 'pointer';
+      item.title = 'Click to input ' + code;
+      item.addEventListener('click', () => typeCode(code));
+    });
+  }
+
+  // Run after DOM is ready (table is already present on page load)
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', activateClickInput);
+  else activateClickInput();
+})();
+{% endif %}
+
+async function startLoginCamera(){
+  const v=document.getElementById('loginVideo'), s=document.getElementById('loginFaceStatus');
+  try{ loginStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:false}); v.srcObject=loginStream; v.style.display='block'; s.innerText='Camera ready. Center your face and click Scan face.'; }
+  catch(e){ s.innerText='Cannot open camera: '+e.message; }
+}
+function sleep(ms){ return new Promise(r=>setTimeout(r,ms)); }
+function captureFrame(){ const v=document.getElementById('loginVideo'),c=document.getElementById('loginCanvas'); c.width=v.videoWidth||640; c.height=v.videoHeight||480; c.getContext('2d').drawImage(v,0,0,c.width,c.height); return c.toDataURL('image/jpeg',.9); }
+async function scanLoginFace(){
+  const v=document.getElementById('loginVideo'), s=document.getElementById('loginFaceStatus');
+  if(!loginStream){ await startLoginCamera(); await sleep(400); }
+  if(!v.videoWidth){ s.innerText='Camera not ready. Try again.'; return; }
+  s.innerText='Capturing — stay still…';
+  const frames=[]; for(let i=0;i<7;i++){ frames.push(captureFrame()); await sleep(140); }
+  try{
+    const d=await fetch('/api/face-identify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({face_image_data_list:frames})}).then(r=>r.json());
+    if(d.success){ setVal('loginUsername',d.username); s.innerText='Matched: '+d.username+'. Enter password via Morse.'; }
+    else s.innerText=d.message||'No matching face found.';
+  }catch(e){ s.innerText='Face login failed: '+e.message; }
+}
+</script>
+{% endblock %}

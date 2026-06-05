@@ -1,0 +1,32 @@
+[
+    {
+        "id": "181d05ba2449e6f0",
+        "type": "inject",
+        "z": "8e83c5de56894861",
+        "name": "Refresh every 1 seconds",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "1",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "1",
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 160,
+        "y": 120,
+        "wires": [
+            [
+                "de2c184153476038",
+                "1a7669ce4f8e3136",
+                "99890cb9a8b7e928",
+                "d9740c58f6b633f7",
+                "3095ff310ad10a5f",
+                "97f9998c66a9cc30"
+            ]
+        ]
+    }
+]

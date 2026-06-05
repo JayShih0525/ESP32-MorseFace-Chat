@@ -1,0 +1,234 @@
+{% extends "base.html" %}{% block body %}
+
+<nav class="topnav">
+  <div class="topnav-left">
+    <span class="app-name">Morse Chat</span>
+    <span style="font-size:13px;color:var(--ink3)">Create Group</span>
+  </div>
+  <div class="topnav-right">
+    <span class="user-chip">{{ user.username }}</span>
+    <a class="nav-btn" href="/chat?method_id={{ method_id }}">← Chat</a>
+    <a class="nav-btn" href="/logout">Logout</a>
+    <button class="theme-toggle" onclick="toggleTheme()" title="Toggle theme">🌙</button>
+  </div>
+</nav>
+
+<div class="page-shell">
+  <div class="page-inner">
+  <div class="two-col">
+
+    <!-- Left: form -->
+    <div>
+      <div class="content-card">
+        <div class="content-card-title">
+          Group details
+          <span class="pill pill-amber">Name via Morse only</span>
+        </div>
+
+        <form action="/create-group" method="POST" id="createGroupForm" onsubmit="return checkGroupName(event)">
+          <input type="hidden" name="method_id" value="{{ method_id }}">
+
+          <label>Group name</label>
+          <div class="morse-preview" id="groupNamePreview">{{ device.decodedText or '' }}</div>
+          <input type="hidden" name="name" id="groupNameHidden" value="{{ device.decodedText or '' }}">
+          <div class="small" style="margin-bottom:14px">Use the ESP32 button to enter the group name. Keyboard input is disabled.</div>
+          <div id="groupNameError" class="ajax-error" style="margin-bottom:6px"></div>
+
+          <label>Members</label>
+          <div class="member-picker">
+            <div class="member-list" id="memberList">
+              {% for u in users %}
+              <label class="member-opt" data-id="{{ u.id }}" data-username="{{ u.username }}">
+                <input type="checkbox" value="{{ u.id }}" onchange="syncMembers()">
+                <span>{{ u.username }}</span>
+              </label>
+              {% else %}
+              <div class="small">No other users yet.</div>
+              {% endfor %}
+            </div>
+            <div class="selected-chips" id="selectedMembers">
+              <span class="small">No members selected</span>
+            </div>
+            <div id="memberHiddenInputs"></div>
+          </div>
+
+          <div class="row" style="margin-top:14px">
+            <button class="btn-green" type="submit">Create group →</button>
+            <a class="btn btn-ghost" href="/chat?method_id={{ method_id }}">Cancel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Right: ESP32 -->
+    <div class="esp-side">
+
+      <div class="esp-card">
+        <div class="esp-card-title">ESP32 device</div>
+        <div class="conn-info">
+          <span class="conn-ip" id="connIp">{{ device.ip or '—' }}</span>
+          <span class="conn-tag {% if not device.connected %}disc{% endif %}" id="connTag">
+            {{ 'connected' if device.connected else 'disconnected' }}
+          </span>
+        </div>
+        <div class="connect-row">
+          <select id="esp32IpInput">
+            <option value="">Select IP</option>
+            {% for opt in esp32_ip_options %}
+              <option value="{{ opt.ip }}"
+                {% if opt.used_by_other %}disabled{% endif %}
+                {% if device.ip == opt.ip %}selected{% endif %}>
+                {{ opt.ip }}{% if opt.used_by_me %} (you){% elif opt.used_by_other %} (in use){% endif %}
+              </option>
+            {% endfor %}
+          </select>
+          <button class="btn-ghost btn-sm" onclick="connectEsp()">Connect</button>
+        </div>
+        <div id="connectError" class="ajax-error"></div>
+        <div class="leds-compact" style="margin-top:8px">
+          <div class="led-item-compact"><div class="led {% if device.green %}green-on{% endif %}" id="greenLed"></div>Green</div>
+          <div class="led-item-compact"><div class="led {% if device.red %}red-on{% endif %}" id="redLed"></div>Red</div>
+        </div>
+      </div>
+
+      <div class="esp-card">
+        <div class="esp-card-title">Morse signal</div>
+        <div class="morse-signal-box" id="currentInputText">{{ device.currentInput or '' }}</div>
+        <div class="chips-row" id="signalChips" style="margin-top:6px"></div>
+        <div class="decoded-box" id="decodedText">{{ device.decodedText or '' }}</div>
+        <div class="action-row">
+          <button class="btn-ghost btn-sm" onclick="esp32Action('space')">Space</button>
+          <button class="btn-ghost btn-sm" onclick="esp32Action('backspace')">⌫</button>
+          <button class="btn-sm" style="background:var(--red);border-color:var(--red);color:#fff" onclick="esp32Action('clear')">Clear</button>
+        </div>
+        <div id="espActionError" class="ajax-error"></div>
+      </div>
+
+      <div class="esp-card">
+        <div class="esp-card-title">Possible codes</div>
+        <div class="possible-list" id="possibleMatches"></div>
+      </div>
+
+      <div class="esp-card">
+        <div class="esp-card-title">Rules</div>
+        <div class="rules-list" id="rulesBox">
+          {% for r in rules %}
+            <div class="rule-row" data-plain="{{ r.plain_text }}" data-code="{{ r.encoded_text }}">
+              <span>{{ r.plain_text }}</span><span>{{ r.encoded_text }}</span>
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+
+    </div>
+  </div><!-- /two-col -->
+  </div><!-- /page-inner -->
+</div><!-- /page-shell -->
+
+<script>
+function escHtml(v){ return String(v??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c])); }
+function getRules(){ return [...document.querySelectorAll('#rulesBox .rule-row')].map(el=>({plain:el.dataset.plain,code:el.dataset.code,el})); }
+function showErr(id,msg){ const e=document.getElementById(id); if(e) e.innerText=msg||''; }
+
+function renderSignal(signal){
+  document.getElementById('currentInputText').innerText=signal||'';
+  document.getElementById('signalChips').innerHTML=signal
+    ? signal.split('').map(ch=>`<div class="chip ${ch==='.'?'chip-dot':'chip-dash'}">${ch}</div>`).join(''):'';
+}
+function renderPossible(signal){
+  const t=document.getElementById('possibleMatches'); const rules=getRules();
+  rules.forEach(r=>r.el.className='rule-row');
+  if(!signal){ t.innerHTML='<span class="small">Press ESP32 to start.</span>'; return; }
+  const m=rules.filter(r=>r.code.startsWith(signal));
+  rules.forEach(r=>{ if(r.code===signal) r.el.className='rule-row full-match'; else if(r.code.startsWith(signal)) r.el.className='rule-row match'; else r.el.className='rule-row no-match'; });
+  t.innerHTML=m.length ? m.slice(0,16).map(r=>`<span class="match-pill${r.code===signal?' full':''}"><b>${escHtml(r.plain)}</b>${escHtml(r.code)}</span>`).join('') : '<span class="no-match">No match</span>';
+}
+function updateGroupNamePreview(text){
+  const p=document.getElementById('groupNamePreview'),h=document.getElementById('groupNameHidden');
+  if(p) p.innerText=text||''; if(h) h.value=(text||'').trim();
+}
+function applyDevice(d){
+  if(!d) return;
+  const ip=document.getElementById('connIp'); if(ip) ip.textContent=d.ip||'—';
+  const tag=document.getElementById('connTag'); if(tag){ tag.textContent=d.connected?'connected':'disconnected'; tag.className='conn-tag'+(d.connected?'':' disc'); }
+  renderSignal(d.currentInput||'');
+  renderPossible(d.currentInput||'');
+  if(document.getElementById('redLed'))   document.getElementById('redLed').className='led'+(d.red?' red-on':'');
+  if(document.getElementById('greenLed')) document.getElementById('greenLed').className='led'+(d.green?' green-on':'');
+  const dec=document.getElementById('decodedText'); if(dec) dec.innerText=d.decodedText||'';
+  updateGroupNamePreview(d.decodedText||'');
+}
+async function post(url,payload){ const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload||{})}); const d=await r.json(); if(!r.ok||!d.success) throw new Error(d.message||'Failed'); return d; }
+async function esp32Action(action){ try{ showErr('espActionError',''); const d=await post('/api/esp32-action',{action}); applyDevice(d.device); }catch(e){ showErr('espActionError',e.message); } }
+let lastIpSig='',lastIpTime=0;
+function buildIpSig(opts){ return (opts||[]).map(o=>`${o.ip}:${o.used_by_me?1:0}:${o.used_by_other?1:0}`).join('|'); }
+function updateIpOpts(opts,selIp,force=false){
+  const sel=document.getElementById('esp32IpInput'); if(!sel) return;
+  const now=Date.now(),sig=buildIpSig(opts);
+  if(!force&&document.activeElement===sel) return;
+  if(!force&&sig===lastIpSig&&now-lastIpTime<5000) return;
+  const keep=selIp||sel.value||'';
+  sel.innerHTML='<option value="">Select IP</option>';
+  (opts||[]).forEach(o=>{ const op=document.createElement('option'); op.value=o.ip; op.disabled=!!o.used_by_other; op.textContent=o.ip+(o.used_by_me?' (you)':o.used_by_other?' (in use)':''); sel.appendChild(op); });
+  if([...sel.options].some(o=>o.value===keep&&!o.disabled)) sel.value=keep;
+  lastIpSig=sig; lastIpTime=now;
+}
+async function connectEsp(){ try{ showErr('connectError',''); const d=await post('/api/connect-esp32',{esp32_ip:document.getElementById('esp32IpInput').value}); applyDevice(d.device); if(d.ip_options) updateIpOpts(d.ip_options,d.device.ip,true); }catch(e){ showErr('connectError',e.message); } }
+async function pollDevice(){ const r=await fetch('/status'); const d=await r.json(); applyDevice(d); if(d.ip_options) updateIpOpts(d.ip_options,d.ip||'',false); }
+function startStream(){ const ownerId={{owner_id}}; if(window.io){ const s=io({transports:['websocket','polling']}); s.on('connect',()=>s.emit('subscribe_device',{owner_id:ownerId})); s.on('device_state',applyDevice); return; } if(!window.EventSource) return; new EventSource('/device-stream').onmessage=e=>{ try{ applyDevice(JSON.parse(e.data)); }catch(_){} }; }
+
+function checkGroupName(event){
+  const h=document.getElementById('groupNameHidden'),e=document.getElementById('groupNameError');
+  if(!(h&&h.value.trim())){ if(e) e.innerText='Enter group name via ESP32 Morse first.'; event.preventDefault(); return false; }
+  if(e) e.innerText=''; return true;
+}
+function syncMembers(){
+  const sb=document.getElementById('selectedMembers'),hb=document.getElementById('memberHiddenInputs');
+  if(!sb||!hb) return;
+  const opts=[...document.querySelectorAll('#memberList .member-opt')];
+  const sel=[];
+  opts.forEach(o=>{ const chk=o.querySelector('input[type="checkbox"]').checked; o.classList.toggle('selected',chk); if(chk) sel.push({id:o.dataset.id,username:o.dataset.username}); });
+  sb.innerHTML=sel.length ? sel.map(u=>`<span class="member-chip">${escHtml(u.username)}<button type="button" onclick="removeMember('${escHtml(u.id)}')">×</button></span>`).join('') : '<span class="small">No members selected</span>';
+  hb.innerHTML=sel.map(u=>`<input type="hidden" name="member_ids" value="${escHtml(u.id)}">`).join('');
+}
+function removeMember(userId){ const chk=document.querySelector(`#memberList .member-opt[data-id="${CSS.escape(userId)}"] input[type="checkbox"]`); if(chk) chk.checked=false; syncMembers(); }
+
+renderSignal("{{ device.currentInput or '' }}");
+renderPossible("{{ device.currentInput or '' }}");
+updateGroupNamePreview("{{ device.decodedText or '' }}");
+startStream(); setInterval(pollDevice,1500);
+
+{% if allow_click_input %}
+// ── Click-input mode ──────────────────────────────────────────────────────────
+(function(){
+  const SIGNAL_DELAY_MS = 200;
+
+  async function sendSignal(s){
+    const r = await fetch('/api/click-signal', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({signal: s})});
+    const d = await r.json();
+    if(d.device) applyDevice(d.device);
+  }
+
+  async function typeCode(code){
+    for(let i = 0; i < code.length; i++){
+      await sendSignal(code[i]);
+      if(i < code.length - 1) await new Promise(res => setTimeout(res, SIGNAL_DELAY_MS));
+    }
+  }
+
+  function activateClickInput(){
+    document.querySelectorAll('#rulesBox .rule-row').forEach(row => {
+      const code = row.dataset.code;
+      if(!code) return;
+      row.style.cursor = 'pointer';
+      row.title = 'Click to input ' + code;
+      row.addEventListener('click', () => typeCode(code));
+    });
+  }
+
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', activateClickInput);
+  else activateClickInput();
+})();
+{% endif %}
+</script>
+{% endblock %}

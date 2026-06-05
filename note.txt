@@ -1,0 +1,14 @@
+rm cert.pem key.pem
+
+openssl req -x509 -newkey rsa:2048 -nodes \
+  -keyout key.pem \
+  -out cert.pem \
+  -days 365
+
+Country Name (2 letter code) []:TW
+State or Province Name (full name) []:Taiwan
+Locality Name (eg, city) []:Taichung
+Organization Name (eg, company) []:MorseFace Chat
+Organizational Unit Name (eg, section) []:Development
+Common Name (eg, fully qualified host name) []:172.20.10.3
+Email Address []:jayshih0525@gmail.com

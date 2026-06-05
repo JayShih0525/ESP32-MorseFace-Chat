@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "author": "Jay Shih",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "wokwi-esp32-devkit-v1",
+      "id": "esp",
+      "top": 40,
+      "left": 40,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_red",
+      "top": 40,
+      "left": 420,
+      "attrs": {
+        "color": "red",
+        "label": "DASH / RED"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_red",
+      "top": 50,
+      "left": 310,
+      "rotate": 90,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_green",
+      "top": 120,
+      "left": 420,
+      "attrs": {
+        "color": "green",
+        "label": "DOT / GREEN"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_green",
+      "top": 130,
+      "left": 310,
+      "rotate": 90,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_blue",
+      "top": 200,
+      "left": 420,
+      "attrs": {
+        "color": "blue",
+        "label": "SELECTED / BLUE"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_blue",
+      "top": 210,
+      "left": 310,
+      "rotate": 90,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn1",
+      "top": 320,
+      "left": 330,
+      "attrs": {
+        "color": "black",
+        "label": "Morse Button"
+      }
+    },
+    {
+      "type": "wokwi-buzzer",
+      "id": "bz1",
+      "top": 320,
+      "left": 470,
+      "attrs": {
+        "label": "BUZZER"
+      }
+    }
+  ],
+  "connections": [
+    [ "esp:D17", "r_red:1", "red", [ "h90" ] ],
+    [ "r_red:2", "led_red:A", "red", [ "h40" ] ],
+    [ "led_red:C", "esp:GND.1", "black", [ "v30", "h-320" ] ],
+
+    [ "esp:D16", "r_green:1", "green", [ "h85" ] ],
+    [ "r_green:2", "led_green:A", "green", [ "h40" ] ],
+    [ "led_green:C", "esp:GND.1", "black", [ "v20", "h-320" ] ],
+
+    [ "esp:D2", "r_blue:1", "blue", [ "h80" ] ],
+    [ "r_blue:2", "led_blue:A", "blue", [ "h40" ] ],
+    [ "led_blue:C", "esp:GND.1", "black", [ "v15", "h-320" ] ],
+
+    [ "esp:D27", "btn1:1.l", "yellow", [ "h160", "v80" ] ],
+    [ "btn1:1.r", "esp:GND.1", "black", [ "v40", "h-250" ] ],
+
+    [ "esp:D25", "bz1:1", "purple", [ "h210", "v120" ] ],
+    [ "bz1:2", "esp:GND.1", "black", [ "v60", "h-380" ] ]
+  ],
+  "dependencies": {}
+}

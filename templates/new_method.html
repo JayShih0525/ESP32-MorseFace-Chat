@@ -1,0 +1,815 @@
+{% extends "base.html" %}{% block body %}
+
+<style>
+  /* ── Page layout ── */
+  .nm-shell {
+    flex: 1; min-height: 0; overflow-y: auto;
+    background: var(--bg);
+  }
+  .nm-inner {
+    max-width: 1080px; margin: 0 auto; padding: 28px 24px 40px;
+  }
+
+  /* ── Header ── */
+  .nm-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 28px;
+  }
+  .nm-title { font-size: 20px; font-weight: 300; color: var(--ink); letter-spacing: -.01em; }
+  .nm-title span { color: var(--amber); font-weight: 500; }
+
+  /* ── Two-column body ── */
+  .nm-body {
+    display: grid;
+    grid-template-columns: 1fr 300px;
+    gap: 20px;
+    align-items: start;
+  }
+
+  /* ── Left: editor ── */
+  .nm-editor { display: flex; flex-direction: column; gap: 16px; }
+
+  /* Name + Description row */
+  .nm-meta-row {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+  }
+  .nm-field {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--r2); padding: 14px 16px;
+  }
+  .nm-field-label {
+    font-size: 10px; font-weight: 500; text-transform: uppercase;
+    letter-spacing: .09em; color: var(--ink2); margin-bottom: 8px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .nm-field-value {
+    font-size: 15px; color: var(--ink); min-height: 24px;
+    font-weight: 400; word-break: break-all;
+  }
+  .nm-field-value.empty { color: var(--ink3); font-style: italic; font-size: 13px; }
+  .nm-field-actions { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+
+  /* ── Rule grid ── */
+  .nm-grid-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--r2); padding: 18px 18px 14px;
+  }
+  .nm-grid-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 14px;
+  }
+  .nm-grid-title {
+    font-size: 10px; font-weight: 500; text-transform: uppercase;
+    letter-spacing: .09em; color: var(--ink2);
+  }
+  .nm-grid-stats { font-size: 11px; color: var(--ink3); }
+  .nm-grid-stats b { color: var(--green); }
+  .nm-grid-stats .miss { color: var(--red); }
+
+  .nm-grid {
+    display: grid;
+    grid-template-columns: repeat(9, 1fr);
+    gap: 5px;
+  }
+
+  .nm-cell {
+    border: 1.5px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface2);
+    padding: 6px 4px 5px;
+    cursor: pointer;
+    transition: border-color .12s, background .12s, transform .08s;
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    min-width: 0;
+    position: relative;
+  }
+  .nm-cell:hover { border-color: var(--amber-bd); background: var(--amber-bg); transform: translateY(-1px); }
+  .nm-cell.active {
+    border-color: var(--amber); background: var(--amber-bg);
+    box-shadow: 0 0 0 2px var(--amber-bd);
+    transform: translateY(-1px);
+  }
+  .nm-cell.has-code { border-color: var(--green-bd); background: var(--green-bg); }
+  .nm-cell.has-code:hover { border-color: var(--amber-bd); background: var(--amber-bg); }
+  .nm-cell.active.has-code { border-color: var(--amber); background: var(--amber-bg); }
+  .nm-cell.error-cell { border-color: var(--red-bd); background: var(--red-bg); }
+
+  .nm-cell-letter {
+    font-family: var(--mono); font-size: 11px; font-weight: 500;
+    color: var(--ink2); line-height: 1;
+  }
+  .nm-cell.has-code .nm-cell-letter { color: var(--green); }
+  .nm-cell.active .nm-cell-letter { color: var(--amber); }
+
+  .nm-cell-code {
+    font-family: var(--mono); font-size: 9px; color: var(--ink3);
+    letter-spacing: 1px; line-height: 1; min-height: 11px;
+    word-break: break-all; text-align: center;
+  }
+  .nm-cell.has-code .nm-cell-code { color: var(--amber); }
+
+  /* ── Input area (below grid) ── */
+  .nm-input-area {
+    margin-top: 14px; padding-top: 14px;
+    border-top: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .nm-input-row {
+    display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center;
+  }
+  .nm-selected-label {
+    font-size: 10px; font-weight: 500; text-transform: uppercase;
+    letter-spacing: .09em; color: var(--ink2); margin-bottom: 6px;
+  }
+  .nm-current-letter {
+    font-family: var(--mono); font-size: 32px; font-weight: 500;
+    color: var(--amber); line-height: 1;
+  }
+  .nm-current-letter.none { font-size: 14px; color: var(--ink3); font-family: var(--font); font-weight: 400; font-style: italic; }
+
+  /* Signal builder */
+  .nm-signal-builder {
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: var(--r); padding: 10px 14px;
+    font-family: var(--mono); font-size: 26px; font-weight: 400;
+    color: var(--amber); letter-spacing: 6px; min-height: 52px;
+    display: flex; align-items: center; flex-wrap: wrap; gap: 2px;
+    cursor: default;
+  }
+  .nm-signal-builder.empty::before {
+    content: 'press · or −'; font-family: var(--font);
+    font-size: 12px; color: var(--ink3); letter-spacing: 0; font-style: italic;
+  }
+  .nm-signal-chip {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 28px; height: 28px; border-radius: 99px;
+    font-size: 16px; font-weight: 500; line-height: 1;
+  }
+  .nm-signal-chip.dot  { background: var(--blue-bg);  color: var(--blue);  border: 1px solid var(--blue-bd); }
+  .nm-signal-chip.dash { background: var(--amber-bg); color: var(--amber); border: 1px solid var(--amber-bd); }
+
+  .nm-signal-actions {
+    display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px;
+  }
+
+  /* Assign button */
+  .nm-assign-btn {
+    padding: 9px 18px;
+    border-radius: var(--r);
+    background: var(--amber); border-color: var(--amber); color: #fff;
+    font-size: 13px; font-weight: 500;
+    transition: opacity .12s;
+    white-space: nowrap;
+  }
+  .nm-assign-btn:hover { opacity: .85; }
+  .nm-assign-btn:disabled { opacity: .4; cursor: not-allowed; }
+  [data-theme="dark"] .nm-assign-btn { color: #0e0e0d; }
+
+  /* ── Right: ESP32 + info ── */
+  .nm-right { display: flex; flex-direction: column; gap: 12px; position: sticky; top: 20px; }
+
+  .nm-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--r2); padding: 16px;
+  }
+  .nm-card-title {
+    font-size: 10px; font-weight: 500; text-transform: uppercase;
+    letter-spacing: .09em; color: var(--ink2); margin-bottom: 12px;
+  }
+
+  /* Progress bar */
+  .nm-progress-bar {
+    height: 4px; background: var(--surface2); border-radius: 99px;
+    overflow: hidden; margin-bottom: 6px;
+  }
+  .nm-progress-fill {
+    height: 100%; background: var(--green);
+    border-radius: 99px; transition: width .2s;
+  }
+  .nm-progress-text { font-size: 11px; color: var(--ink2); }
+  .nm-progress-text span { font-weight: 500; color: var(--green); }
+
+  /* Action bar at bottom */
+  .nm-action-bar {
+    background: var(--surface); border-top: 1px solid var(--border);
+    padding: 14px 24px; display: flex; align-items: center;
+    justify-content: space-between; gap: 12px; flex-shrink: 0;
+  }
+  .nm-action-left { display: flex; align-items: center; gap: 10px; }
+  .nm-action-right { display: flex; align-items: center; gap: 8px; }
+  .nm-save-status { font-size: 12px; color: var(--ink2); }
+  .nm-save-status .ok { color: var(--green); font-weight: 500; }
+  .nm-save-status .err { color: var(--red); font-weight: 500; }
+
+  /* Conflict warning */
+  .nm-conflict {
+    font-size: 11px; color: var(--red); margin-top: 4px; min-height: 16px;
+  }
+
+  @media (max-width: 800px) {
+    .nm-body { grid-template-columns: 1fr; }
+    .nm-right { position: static; }
+    .nm-meta-row { grid-template-columns: 1fr; }
+    .nm-grid { grid-template-columns: repeat(6, 1fr); }
+  }
+</style>
+
+<nav class="topnav">
+  <div class="topnav-left">
+    <span class="app-name">Morse Chat</span>
+    <span style="font-size:13px;color:var(--ink2)">New encode / decode method</span>
+  </div>
+  <div class="topnav-right">
+    <a class="nav-btn" href="/chat">← Back</a>
+    <button class="theme-toggle" onclick="toggleTheme()" title="Toggle theme">🌙</button>
+  </div>
+</nav>
+
+<div class="nm-shell">
+<div class="nm-inner">
+
+  {% if error %}
+  <div class="status-err" style="margin-bottom:16px">{{ error }}</div>
+  {% endif %}
+
+  <div class="nm-body">
+
+    <!-- ── Left: editor ── -->
+    <div class="nm-editor">
+
+      <!-- Name + Description -->
+      <div class="nm-meta-row">
+        <div class="nm-field">
+          <div class="nm-field-label">
+            Method name
+            <span class="pill {% if name %}pill-green{% else %}pill-amber{% endif %}" id="namePill">
+              {% if name %}set{% else %}required{% endif %}
+            </span>
+          </div>
+          <div class="nm-field-value {% if not name %}empty{% endif %}" id="nameDisplay">
+            {{ name or 'Enter via ESP32 or click' }}
+          </div>
+          <input type="hidden" name="name" id="nameHidden" value="{{ name }}">
+          <div class="nm-field-actions">
+            <button class="btn-ghost btn-sm" onclick="fillField('name')">← Use Morse</button>
+            <button class="btn-ghost btn-sm" onclick="clearField('name')">Clear</button>
+          </div>
+        </div>
+
+        <div class="nm-field">
+          <div class="nm-field-label">
+            Description
+            <span class="pill" id="descPill">optional</span>
+          </div>
+          <div class="nm-field-value {% if not description %}empty{% endif %}" id="descDisplay">
+            {{ description or 'Optional — enter via ESP32' }}
+          </div>
+          <input type="hidden" name="description" id="descHidden" value="{{ description }}">
+          <div class="nm-field-actions">
+            <button class="btn-ghost btn-sm" onclick="fillField('description')">← Use Morse</button>
+            <button class="btn-ghost btn-sm" onclick="clearField('description')">Clear</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Rule grid -->
+      <div class="nm-grid-card">
+        <div class="nm-grid-header">
+          <div class="nm-grid-title">Assign codes — click a letter, then build its signal</div>
+          <div class="nm-grid-stats">
+            <b id="assignedCount">0</b>/36 assigned
+            <span id="missingCount" class="miss" style="display:none"> · <span id="missingNum">36</span> missing</span>
+          </div>
+        </div>
+
+        <!-- 36 cells: A-Z then 0-9 -->
+        <div class="nm-grid" id="ruleGrid">
+          {% for ch in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789' %}
+          <div class="nm-cell" data-letter="{{ ch }}" onclick="selectCell('{{ ch }}')">
+            <div class="nm-cell-letter">{{ ch }}</div>
+            <div class="nm-cell-code" id="cellCode_{{ ch }}"></div>
+          </div>
+          {% endfor %}
+        </div>
+
+        <!-- Signal builder -->
+        <div class="nm-input-area">
+          <div style="display:flex;align-items:flex-start;gap:14px">
+            <div style="flex-shrink:0;text-align:center;min-width:48px">
+              <div class="nm-selected-label">Letter</div>
+              <div class="nm-current-letter none" id="selectedLetterDisplay">—</div>
+            </div>
+            <div style="flex:1;min-width:0">
+              <div class="nm-selected-label">Code signal</div>
+              <div class="nm-signal-builder empty" id="signalBuilder"></div>
+              <div class="nm-conflict" id="conflictMsg"></div>
+            </div>
+            <div style="flex-shrink:0;padding-top:20px">
+              <button class="nm-assign-btn" id="assignBtn" disabled onclick="assignCode()">Assign →</button>
+            </div>
+          </div>
+
+          <div class="nm-signal-actions">
+            <button class="btn-ghost btn-sm" onclick="addSignal('.')">· Dot</button>
+            <button class="btn-ghost btn-sm" onclick="addSignal('-')">− Dash</button>
+            <button class="btn-ghost btn-sm" onclick="clearSignal()">⌫ Clear</button>
+          </div>
+
+          {% if allow_click_input %}
+          <div style="font-size:11px;color:var(--ink2);padding-top:4px">
+            💡 ESP32 button also builds the signal above in real time.
+          </div>
+          {% endif %}
+        </div>
+      </div>
+
+      <!-- hidden rules textarea for form submit -->
+      <input type="hidden" name="rules" id="rulesHidden" value="{{ rules }}">
+    </div>
+
+    <!-- ── Right: ESP32 + info ── -->
+    <div class="nm-right">
+
+      <!-- Progress -->
+      <div class="nm-card">
+        <div class="nm-card-title">Progress</div>
+        <div class="nm-progress-bar">
+          <div class="nm-progress-fill" id="progressFill" style="width:0%"></div>
+        </div>
+        <div class="nm-progress-text"><span id="progressPct">0%</span> complete</div>
+        <div style="margin-top:10px;font-size:11px;color:var(--ink2);line-height:1.6" id="missingList"></div>
+      </div>
+
+      <!-- ESP32 -->
+      <div class="nm-card">
+        <div class="nm-card-title">ESP32 device</div>
+        <div class="conn-info">
+          <span class="conn-ip" id="connIp">{{ device.ip or '—' }}</span>
+          <span class="conn-tag {% if not device.connected %}disc{% endif %}" id="connTag">
+            {{ 'connected' if device.connected else 'disconnected' }}
+          </span>
+        </div>
+        <div class="connect-row">
+          <select id="esp32IpInput">
+            <option value="">Select IP</option>
+            {% for opt in esp32_ip_options %}
+              <option value="{{ opt.ip }}"
+                {% if opt.used_by_other %}disabled{% endif %}
+                {% if device.ip == opt.ip %}selected{% endif %}>
+                {{ opt.ip }}{% if opt.used_by_me %} (you){% elif opt.used_by_other %} (in use){% endif %}
+              </option>
+            {% endfor %}
+          </select>
+          <button class="btn-ghost btn-sm" onclick="connectEsp()">Connect</button>
+        </div>
+        <div id="connectError" class="ajax-error"></div>
+        <div class="leds-compact" style="margin-top:8px">
+          <div class="led-item-compact"><div class="led {% if device.green %}green-on{% endif %}" id="greenLed"></div>Green · dot</div>
+          <div class="led-item-compact"><div class="led {% if device.red %}red-on{% endif %}" id="redLed"></div>Red · dash</div>
+        </div>
+        <div style="margin-top:10px;font-size:11px;color:var(--ink2);line-height:1.6">
+          Select a letter above, then press the ESP32 button to build its code. The signal appears in real time.
+        </div>
+      </div>
+
+      <!-- Morse decoded text (for name/desc) -->
+      <div class="nm-card">
+        <div class="nm-card-title">Morse decoded text</div>
+        <div style="font-size:10px;color:var(--ink2);margin-bottom:4px">Current signal</div>
+        <div class="morse-signal-box" id="currentInputText" style="font-size:20px;min-height:42px">{{ device.currentInput or '' }}</div>
+        <div style="font-size:10px;color:var(--ink2);margin:8px 0 4px">Decoded</div>
+        <div class="decoded-box" id="decodedText" style="font-size:15px">{{ device.decodedText or '' }}</div>
+        <div class="action-row" style="margin-top:8px">
+          <button class="btn-ghost btn-sm" onclick="esp32Action('space')">Space</button>
+          <button class="btn-ghost btn-sm" onclick="esp32Action('backspace')">⌫</button>
+          <button class="btn-sm" style="background:var(--red);border-color:var(--red);color:#fff" onclick="esp32Action('clear')">Clear</button>
+        </div>
+        <div id="espActionError" class="ajax-error"></div>
+      </div>
+
+      <!-- Quick-load preset -->
+      <div class="nm-card">
+        <div class="nm-card-title">Quick load</div>
+        <div class="small" style="margin-bottom:10px">Load a preset to start from instead of empty.</div>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <button class="btn-ghost btn-sm btn-full" onclick="loadPreset('standard')">Standard Morse</button>
+          <button class="btn-ghost btn-sm btn-full" onclick="loadPreset('reverse')">Reverse Morse</button>
+          <button class="btn-ghost btn-sm btn-full" onclick="loadPreset('clear')" style="color:var(--red)">Clear all codes</button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+</div><!-- /nm-inner -->
+</div><!-- /nm-shell -->
+
+<!-- Action bar (fixed bottom) -->
+<form method="POST" id="saveForm" onsubmit="return prepareSubmit()">
+  <input type="hidden" name="name" id="formName" value="{{ name }}">
+  <input type="hidden" name="description" id="formDesc" value="{{ description }}">
+  <input type="hidden" name="rules" id="formRules" value="{{ rules }}">
+  <div class="nm-action-bar">
+    <div class="nm-action-left">
+      <div class="nm-save-status" id="saveStatus"></div>
+    </div>
+    <div class="nm-action-right">
+      <a class="btn btn-ghost" href="/chat">Cancel</a>
+      <button type="submit" class="btn-green" id="saveBtn">Save method →</button>
+    </div>
+  </div>
+</form>
+
+<script>
+// ── State ──────────────────────────────────────────────────────────────────
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.split('');
+const STANDARD_MORSE = {
+  A:'.-', B:'-...', C:'-.-.', D:'-..', E:'.', F:'..-.',
+  G:'--.', H:'....', I:'..', J:'.---', K:'-.-', L:'.-..',
+  M:'--', N:'-.', O:'---', P:'.--.', Q:'--.-', R:'.-.',
+  S:'...', T:'-', U:'..-', V:'...-', W:'.--', X:'-..-',
+  Y:'-.--', Z:'--..',
+  '0':'-----','1':'.----','2':'..---','3':'...--','4':'....-',
+  '5':'.....','6':'-....','7':'--...','8':'---..','9':'----.'
+};
+const REVERSE_MORSE = {};
+Object.entries(STANDARD_MORSE).forEach(([l,c]) => {
+  REVERSE_MORSE[l] = c.split('').reverse().join('');
+});
+
+// rules: letter -> code
+let rules = {};
+let selectedLetter = null;
+let currentSignal = '';
+// Track what the ESP32 currentInput was last time, so we can detect new signals
+let lastEspSignal = '';
+
+// ── Init: parse existing rules from hidden input ──────────────────────────
+(function initRules(){
+  const raw = document.getElementById('rulesHidden').value || '';
+  raw.split('\n').forEach(line => {
+    const [l, c] = line.trim().split('=');
+    if(l && c && LETTERS.includes(l.toUpperCase())) {
+      rules[l.toUpperCase()] = c.trim();
+    }
+  });
+  // If nothing loaded, default to standard morse
+  if(Object.keys(rules).length === 0) loadPreset('standard', false);
+  refreshAllCells();
+  updateProgress();
+})();
+
+// ── Cell selection ────────────────────────────────────────────────────────
+function selectCell(letter) {
+  if(selectedLetter) {
+    document.querySelector(`.nm-cell[data-letter="${selectedLetter}"]`).classList.remove('active');
+  }
+  selectedLetter = letter;
+  document.querySelector(`.nm-cell[data-letter="${letter}"]`).classList.add('active');
+  // Pre-fill signal with existing code if any
+  currentSignal = rules[letter] || '';
+  document.getElementById('selectedLetterDisplay').textContent = letter;
+  document.getElementById('selectedLetterDisplay').className = 'nm-current-letter';
+  renderSignalBuilder();
+  checkConflict();
+  document.getElementById('assignBtn').disabled = false;
+  // Scroll cell into view
+  document.querySelector(`.nm-cell[data-letter="${letter}"]`).scrollIntoView({block:'nearest'});
+}
+
+// ── Signal builder ────────────────────────────────────────────────────────
+function addSignal(s) {
+  if(!selectedLetter) {
+    showErr('espActionError', 'Select a letter first.');
+    return;
+  }
+  currentSignal += s;
+  renderSignalBuilder();
+  checkConflict();
+}
+
+function clearSignal() {
+  currentSignal = '';
+  renderSignalBuilder();
+  checkConflict();
+}
+
+function renderSignalBuilder() {
+  const box = document.getElementById('signalBuilder');
+  if(!currentSignal) {
+    box.innerHTML = '';
+    box.className = 'nm-signal-builder empty';
+    return;
+  }
+  box.className = 'nm-signal-builder';
+  box.innerHTML = currentSignal.split('').map(ch =>
+    `<span class="nm-signal-chip ${ch==='.'?'dot':'dash'}">${ch}</span>`
+  ).join('');
+}
+
+function checkConflict() {
+  const msg = document.getElementById('conflictMsg');
+  if(!currentSignal) { msg.textContent = ''; return; }
+  const conflict = Object.entries(rules).find(([l, c]) => c === currentSignal && l !== selectedLetter);
+  if(conflict) {
+    msg.textContent = `⚠ Code already used by ${conflict[0]}`;
+  } else {
+    msg.textContent = '';
+  }
+}
+
+// ── Assign code to selected letter ───────────────────────────────────────
+function assignCode() {
+  if(!selectedLetter || !currentSignal) return;
+  rules[selectedLetter] = currentSignal;
+  refreshCell(selectedLetter);
+  updateProgress();
+  // Advance to next unassigned letter
+  const idx = LETTERS.indexOf(selectedLetter);
+  const next = LETTERS.slice(idx + 1).find(l => !rules[l])
+             || LETTERS.slice(0, idx).find(l => !rules[l]);
+  if(next) selectCell(next);
+  else {
+    // All done
+    currentSignal = '';
+    renderSignalBuilder();
+  }
+}
+
+// ── Cell rendering ────────────────────────────────────────────────────────
+function refreshCell(letter) {
+  const cell = document.querySelector(`.nm-cell[data-letter="${letter}"]`);
+  const codeEl = document.getElementById(`cellCode_${letter}`);
+  const code = rules[letter];
+  if(code) {
+    cell.classList.add('has-code');
+    codeEl.textContent = code;
+  } else {
+    cell.classList.remove('has-code');
+    codeEl.textContent = '';
+  }
+}
+
+function refreshAllCells() {
+  LETTERS.forEach(l => refreshCell(l));
+}
+
+// ── Progress ──────────────────────────────────────────────────────────────
+function updateProgress() {
+  const assigned = LETTERS.filter(l => rules[l]).length;
+  const total = LETTERS.length;
+  const pct = Math.round(assigned / total * 100);
+  document.getElementById('assignedCount').textContent = assigned;
+  document.getElementById('progressFill').style.width = pct + '%';
+  document.getElementById('progressPct').textContent = pct + '%';
+
+  const missing = LETTERS.filter(l => !rules[l]);
+  const missingCount = document.getElementById('missingCount');
+  const missingNum = document.getElementById('missingNum');
+  const missingList = document.getElementById('missingList');
+
+  if(missing.length) {
+    missingCount.style.display = '';
+    missingNum.textContent = missing.length;
+    missingList.innerHTML = '<span style="color:var(--ink3)">Missing: </span>'
+      + missing.map(l => `<span style="font-family:var(--mono);background:var(--surface2);border:1px solid var(--border);border-radius:3px;padding:1px 4px;font-size:11px;margin:1px">${l}</span>`).join(' ');
+  } else {
+    missingCount.style.display = 'none';
+    missingList.innerHTML = '<span style="color:var(--green);font-weight:500">✓ All 36 letters assigned</span>';
+  }
+}
+
+// ── Presets ───────────────────────────────────────────────────────────────
+function loadPreset(preset, confirm=true) {
+  if(confirm && Object.keys(rules).length > 0) {
+    if(!window.confirm('Replace all current codes?')) return;
+  }
+  if(preset === 'standard') {
+    rules = {...STANDARD_MORSE};
+  } else if(preset === 'reverse') {
+    rules = {...REVERSE_MORSE};
+  } else if(preset === 'clear') {
+    rules = {};
+  }
+  currentSignal = '';
+  renderSignalBuilder();
+  refreshAllCells();
+  updateProgress();
+  if(selectedLetter) selectCell(selectedLetter);
+}
+
+// ── Name / Description ────────────────────────────────────────────────────
+function getFieldIds(field) {
+  if (field === 'name') {
+    return {
+      hiddenId: 'nameHidden',
+      formId: 'formName',
+      displayId: 'nameDisplay',
+      pillId: 'namePill',
+      emptyText: 'Enter via ESP32 or click'
+    };
+  }
+
+  if (field === 'description') {
+    return {
+      hiddenId: 'descHidden',
+      formId: 'formDesc',
+      displayId: 'descDisplay',
+      pillId: 'descPill',
+      emptyText: 'Optional — enter via ESP32'
+    };
+  }
+
+  return null;
+}
+
+function fillField(field) {
+  const text = (document.getElementById('decodedText').innerText || '').trim();
+
+  if (!text) {
+    showErr('espActionError', 'No decoded text yet.');
+    return;
+  }
+
+  setField(field, text);
+  esp32Action('clear');
+}
+
+function clearField(field) {
+  setField(field, '');
+}
+
+function setField(field, val) {
+  const ids = getFieldIds(field);
+  if (!ids) return;
+
+  const hidden = document.getElementById(ids.hiddenId);
+  const formHidden = document.getElementById(ids.formId);
+  const display = document.getElementById(ids.displayId);
+
+  if (hidden) hidden.value = val;
+  if (formHidden) formHidden.value = val;
+
+  if (!display) return;
+
+  if (field === 'name') {
+    const pill = document.getElementById(ids.pillId);
+
+    if (val) {
+      display.textContent = val;
+      display.className = 'nm-field-value';
+
+      if (pill) {
+        pill.className = 'pill pill-green';
+        pill.textContent = 'set';
+      }
+    } else {
+      display.textContent = ids.emptyText;
+      display.className = 'nm-field-value empty';
+
+      if (pill) {
+        pill.className = 'pill pill-amber';
+        pill.textContent = 'required';
+      }
+    }
+
+    return;
+  }
+
+  if (field === 'description') {
+    const pill = document.getElementById(ids.pillId);
+
+    display.textContent = val || ids.emptyText;
+    display.className = 'nm-field-value' + (val ? '' : ' empty');
+
+    if (pill) {
+      pill.className = val ? 'pill pill-green' : 'pill';
+      pill.textContent = val ? 'set' : 'optional';
+    }
+  }
+}
+
+// ── Form submit ───────────────────────────────────────────────────────────
+function prepareSubmit() {
+  // Build rules string
+  const lines = LETTERS.filter(l => rules[l]).map(l => `${l}=${rules[l]}`);
+  document.getElementById('formRules').value = lines.join('\n');
+  document.getElementById('formName').value = document.getElementById('nameHidden').value;
+  document.getElementById('formDesc').value = document.getElementById('descHidden').value;
+
+  const name = document.getElementById('nameHidden').value.trim();
+  if(!name) {
+    document.getElementById('saveStatus').innerHTML = '<span class="err">Method name is required.</span>';
+    return false;
+  }
+  const missing = LETTERS.filter(l => !rules[l]);
+  if(missing.length) {
+    document.getElementById('saveStatus').innerHTML =
+      `<span class="err">${missing.length} letter(s) still unassigned.</span>`;
+    return false;
+  }
+  // Check duplicate codes
+  const codes = Object.values(rules);
+  const hasDup = codes.length !== new Set(codes).size;
+  if(hasDup) {
+    document.getElementById('saveStatus').innerHTML = '<span class="err">Duplicate codes found.</span>';
+    return false;
+  }
+  return true;
+}
+
+// ── ESP32 integration ─────────────────────────────────────────────────────
+function showErr(id,msg){ const e=document.getElementById(id); if(e) e.innerText=msg||''; }
+
+function applyDevice(d) {
+  if(!d) return;
+  // Update connection UI
+  const ip=document.getElementById('connIp'); if(ip) ip.textContent=d.ip||'—';
+  const tag=document.getElementById('connTag'); if(tag){ tag.textContent=d.connected?'connected':'disconnected'; tag.className='conn-tag'+(d.connected?'':' disc'); }
+  const rLed=document.getElementById('redLed'); if(rLed) rLed.className='led'+(d.red?' red-on':'');
+  const gLed=document.getElementById('greenLed'); if(gLed) gLed.className='led'+(d.green?' green-on':'');
+
+  // Update decoded text display (for name/description input)
+  const sig=document.getElementById('currentInputText'); if(sig) sig.innerText=d.currentInput||'';
+  const dec=document.getElementById('decodedText'); if(dec) dec.innerText=d.decodedText||'';
+
+  // If a letter is selected, mirror ESP32 currentInput into the signal builder
+  // Only update when the signal actually changed
+  const espSig = d.currentInput || '';
+  if(selectedLetter && espSig !== lastEspSignal) {
+    lastEspSignal = espSig;
+    if(espSig) {
+      currentSignal = espSig;
+      renderSignalBuilder();
+      checkConflict();
+    }
+  }
+}
+
+async function post(url,payload){
+  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload||{})});
+  const d=await r.json();
+  if(!r.ok||!d.success) throw new Error(d.message||'Failed');
+  return d;
+}
+
+async function esp32Action(action){
+  try{ showErr('espActionError',''); const d=await post('/api/esp32-action',{action}); applyDevice(d.device); }
+  catch(e){ showErr('espActionError',e.message); }
+}
+
+let lastIpSig='',lastIpTime=0;
+function buildIpSig(opts){ return (opts||[]).map(o=>`${o.ip}:${o.used_by_me?1:0}:${o.used_by_other?1:0}`).join('|'); }
+function updateIpOpts(opts,selIp,force=false){
+  const sel=document.getElementById('esp32IpInput'); if(!sel) return;
+  const now=Date.now(),sig=buildIpSig(opts);
+  if(!force&&document.activeElement===sel) return;
+  if(!force&&sig===lastIpSig&&now-lastIpTime<5000) return;
+  const keep=selIp||sel.value||'';
+  sel.innerHTML='<option value="">Select IP</option>';
+  (opts||[]).forEach(o=>{ const op=document.createElement('option'); op.value=o.ip; op.disabled=!!o.used_by_other; op.textContent=o.ip+(o.used_by_me?' (you)':o.used_by_other?' (in use)':''); sel.appendChild(op); });
+  if([...sel.options].some(o=>o.value===keep&&!o.disabled)) sel.value=keep;
+  lastIpSig=sig; lastIpTime=now;
+}
+
+async function connectEsp(){
+  try{ showErr('connectError',''); const d=await post('/api/connect-esp32',{esp32_ip:document.getElementById('esp32IpInput').value}); applyDevice(d.device); if(d.ip_options) updateIpOpts(d.ip_options,d.device.ip,true); }
+  catch(e){ showErr('connectError',e.message); }
+}
+
+async function pollDevice(){
+  try{ const r=await fetch('/status'); const d=await r.json(); applyDevice(d); if(d.ip_options) updateIpOpts(d.ip_options,d.ip||'',false); }
+  catch(_){}
+}
+
+function startStream(){
+  const ownerId={{owner_id}};
+  if(window.io){
+    const s=io({transports:['websocket','polling']});
+    s.on('connect',()=>s.emit('subscribe_device',{owner_id:ownerId}));
+    s.on('device_state',applyDevice);
+    return;
+  }
+  if(!window.EventSource) return;
+  new EventSource('/device-stream').onmessage=e=>{ try{ applyDevice(JSON.parse(e.data)); }catch(_){} };
+}
+
+{% if allow_click_input %}
+// Click-input: dot/dash buttons already wired to addSignal()
+// No extra API calls needed — purely local state
+{% endif %}
+
+// Keyboard shortcut: dot = . , dash = -  (even though keyboard is "disabled" on fields,
+// we allow it here for power users on the signal builder only)
+document.addEventListener('keydown', e => {
+  if(e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  if(e.key === '.') { e.preventDefault(); addSignal('.'); }
+  if(e.key === '-') { e.preventDefault(); addSignal('-'); }
+  if(e.key === 'Backspace') { e.preventDefault(); clearSignal(); }
+  if(e.key === 'Enter') { e.preventDefault(); assignCode(); }
+});
+
+startStream();
+setInterval(pollDevice, 1500);
+</script>
+{% endblock %}

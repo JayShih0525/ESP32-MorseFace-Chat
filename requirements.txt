@@ -1,0 +1,12 @@
+Flask
+mysql-connector-python
+Werkzeug
+numpy
+Pillow
+opencv-python
+face_recognition
+dlib
+
+Flask-SocketIO
+python-socketio
+pyngroks
