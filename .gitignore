@@ -2,3 +2,8 @@ cert.pem
 key.pem
 **.DS_Store
 **.vscode
+
+
+**/myNode.txt
+
+**/uploads/faces
